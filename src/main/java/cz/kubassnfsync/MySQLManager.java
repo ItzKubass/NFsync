@@ -1,0 +1,242 @@
+package cz.kubassnfsync;
+
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.io.BukkitObjectInputStream;
+import org.bukkit.util.io.BukkitObjectOutputStream;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.sql.*;
+import java.util.Base64;
+import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+public class MySQLManager {
+
+    private final String host, database, user, password;
+    private final int port;
+    private final Logger logger;
+    private Connection connection;
+    private boolean isConnected = false;
+
+    public MySQLManager(String host, int port, String database, String user, String password, Logger logger) {
+        this.host = host;
+        this.port = port;
+        this.database = database;
+        this.user = user;
+        this.password = password;
+        this.logger = logger;
+    }
+
+    public boolean connect() {
+        try {
+            synchronized (this) {
+                if (connection != null && !connection.isClosed()) {
+                    isConnected = true;
+                    return true;
+                }
+
+                Class.forName("com.mysql.cj.jdbc.Driver");
+                connection = DriverManager.getConnection(
+                        "jdbc:mysql://" + host + ":" + port + "/" + database +
+                                "?useSSL=false&autoReconnect=true&failOverReadOnly=false&maxReconnects=10",
+                        user,
+                        password);
+
+                createTableIfNotExists();
+                isConnected = true;
+                logger.info("Úspěšně připojeno k MySQL databázi");
+                return true;
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Chyba při připojování k MySQL: " + e.getMessage(), e);
+            isConnected = false;
+            return false;
+        }
+    }
+
+    public void disconnect() {
+        try {
+            if (connection != null && !connection.isClosed()) {
+                connection.close();
+                isConnected = false;
+                logger.info("Odpojeno od MySQL databáze");
+            }
+        } catch (SQLException e) {
+            logger.log(Level.SEVERE, "Chyba při odpojování od MySQL: " + e.getMessage(), e);
+        }
+    }
+
+    public boolean isConnected() {
+        try {
+            return isConnected && connection != null && !connection.isClosed() && connection.isValid(2);
+        } catch (SQLException e) {
+            isConnected = false;
+            return false;
+        }
+    }
+
+    public void ensureConnection() {
+        if (!isConnected()) {
+            logger.warning("Obnovuji připojení k databázi...");
+            connect();
+        }
+    }
+
+    private void createTableIfNotExists() throws SQLException {
+        String sql = "CREATE TABLE IF NOT EXISTS player_inventories (" +
+                "uuid VARCHAR(36) PRIMARY KEY," +
+                "inventory LONGTEXT," +
+                "enderchest LONGTEXT," +
+                "xp_level INT DEFAULT 0," +
+                "xp_progress FLOAT DEFAULT 0," +
+                "last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP" +
+                ")";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.executeUpdate();
+        }
+    }
+
+    public boolean saveInventory(UUID uuid, PlayerInventory inventory, Inventory enderChest, int xpLevel, float xpProgress) {
+        try {
+            ensureConnection();
+
+            String serializedInventory = serializeInventory(inventory);
+            String serializedEnderChest = serializeGenericInventory(enderChest);
+
+            String sql = "REPLACE INTO player_inventories (uuid, inventory, enderchest, xp_level, xp_progress) VALUES (?, ?, ?, ?, ?)";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, serializedInventory);
+                ps.setString(3, serializedEnderChest);
+                ps.setInt(4, xpLevel);
+                ps.setFloat(5, xpProgress);
+                ps.executeUpdate();
+                return true;
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Chyba při ukládání inventáře pro " + uuid + ": " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    public boolean loadInventory(UUID uuid, Player player) {
+        try {
+            ensureConnection();
+
+            String sql = "SELECT inventory, enderchest, xp_level, xp_progress FROM player_inventories WHERE uuid = ?";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        String invData = rs.getString("inventory");
+                        String enderData = rs.getString("enderchest");
+
+                        if (invData != null && !invData.isEmpty()) {
+                            deserializeInventory(player.getInventory(), invData);
+                        }
+
+                        if (enderData != null && !enderData.isEmpty()) {
+                            deserializeGenericInventory(player.getEnderChest(), enderData);
+                        }
+
+                        player.setLevel(rs.getInt("xp_level"));
+                        player.setExp(rs.getFloat("xp_progress"));
+
+                        logger.info("Inventář úspěšně načten pro hráče: " + player.getName());
+                        return true;
+                    } else {
+                        logger.info("Žádná data inventáře nenalezena pro nového hráče: " + player.getName());
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Chyba při načítání inventáře pro " + player.getName() + ": " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    private String serializeInventory(PlayerInventory inventory) throws Exception {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
+
+        ItemStack[] contents = inventory.getContents();
+        ItemStack[] armor = inventory.getArmorContents();
+        ItemStack offhand = inventory.getItemInOffHand();
+
+        dataOutput.writeInt(contents.length);
+        for (ItemStack item : contents) {
+            dataOutput.writeObject(item);
+        }
+
+        dataOutput.writeInt(armor.length);
+        for (ItemStack item : armor) {
+            dataOutput.writeObject(item);
+        }
+
+        dataOutput.writeObject(offhand);
+        dataOutput.close();
+        return Base64.getEncoder().encodeToString(outputStream.toByteArray());
+    }
+
+    private void deserializeInventory(PlayerInventory inventory, String data) throws Exception {
+        byte[] bytes = Base64.getDecoder().decode(data);
+        ByteArrayInputStream inputStream = new ByteArrayInputStream(bytes);
+        BukkitObjectInputStream dataInput = new BukkitObjectInputStream(inputStream);
+
+        int size = dataInput.readInt();
+        ItemStack[] contents = new ItemStack[size];
+        for (int i = 0; i < size; i++) {
+            contents[i] = (ItemStack) dataInput.readObject();
+        }
+        inventory.setContents(contents);
+
+        int armorSize = dataInput.readInt();
+        ItemStack[] armor = new ItemStack[armorSize];
+        for (int i = 0; i < armorSize; i++) {
+            armor[i] = (ItemStack) dataInput.readObject();
+        }
+        inventory.setArmorContents(armor);
+
+        ItemStack offhand = (ItemStack) dataInput.readObject();
+        inventory.setItemInOffHand(offhand);
+
+        dataInput.close();
+    }
+
+    private String serializeGenericInventory(Inventory inventory) throws Exception {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
+
+        ItemStack[] contents = inventory.getContents();
+        dataOutput.writeInt(contents.length);
+        for (ItemStack item : contents) {
+            dataOutput.writeObject(item);
+        }
+
+        dataOutput.close();
+        return Base64.getEncoder().encodeToString(outputStream.toByteArray());
+    }
+
+    private void deserializeGenericInventory(Inventory inventory, String data) throws Exception {
+        if (data == null || data.isEmpty()) return;
+
+        byte[] bytes = Base64.getDecoder().decode(data);
+        ByteArrayInputStream inputStream = new ByteArrayInputStream(bytes);
+        BukkitObjectInputStream dataInput = new BukkitObjectInputStream(inputStream);
+
+        int size = dataInput.readInt();
+        ItemStack[] contents = new ItemStack[size];
+        for (int i = 0; i < size; i++) {
+            contents[i] = (ItemStack) dataInput.readObject();
+        }
+
+        inventory.setContents(contents);
+        dataInput.close();
+    }
+}

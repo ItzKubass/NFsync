@@ -1,0 +1,8 @@
+name: NFsync
+version: '1.0.3'
+main: cz.kubassnfsync.NFsync
+api-version: '1.21'
+prefix: NFsync
+authors: [ Kubass1 ]
+description: NFsync - NecroFaria Sync
+website: https://kubass.cz/
