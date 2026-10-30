@@ -124,6 +124,25 @@ public class MySQLManager {
         }
     }
 
+    public boolean saveSerializedInventory(UUID uuid, String invData, String enderData, int xpLevel, float xpProgress) {
+        try {
+            ensureConnection();
+            String sql = "REPLACE INTO player_inventories (uuid, inventory, enderchest, xp_level, xp_progress) VALUES (?, ?, ?, ?, ?)";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, invData);
+                ps.setString(3, enderData);
+                ps.setInt(4, xpLevel);
+                ps.setFloat(5, xpProgress);
+                ps.executeUpdate();
+                return true;
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Chyba při ukládání do DB pro " + uuid, e);
+            return false;
+        }
+    }
+
     public boolean loadInventory(UUID uuid, Player player) {
         try {
             ensureConnection();
@@ -137,11 +156,19 @@ public class MySQLManager {
                         String enderData = rs.getString("enderchest");
 
                         if (invData != null && !invData.isEmpty()) {
-                            deserializeInventory(player.getInventory(), invData);
+                            try {
+                                deserializeInventory(player.getInventory(), invData);
+                            } catch (Exception e) {
+                                logger.severe("POZOR: Poškozená data inventáře pro hráče " + player.getName() + "!");
+                            }
                         }
 
                         if (enderData != null && !enderData.isEmpty()) {
-                            deserializeGenericInventory(player.getEnderChest(), enderData);
+                            try {
+                                deserializeGenericInventory(player.getEnderChest(), enderData);
+                            } catch (Exception e) {
+                                logger.severe("POZOR: Poškozená data enderchestu pro hráče " + player.getName() + "!");
+                            }
                         }
 
                         player.setLevel(rs.getInt("xp_level"));
@@ -161,7 +188,23 @@ public class MySQLManager {
         }
     }
 
-    private String serializeInventory(PlayerInventory inventory) throws Exception {
+    public int getTotalSavedPlayers() {
+        try {
+            ensureConnection();
+            String sql = "SELECT COUNT(*) FROM player_inventories";
+            try (PreparedStatement ps = connection.prepareStatement(sql);
+                 ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (Exception e) {
+            logger.log(Level.WARNING, "Nepodarilo se ziskat pocet ulozenych hracu pro bStats", e);
+        }
+        return 0;
+    }
+
+    public String serializeInventory(PlayerInventory inventory) throws Exception {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
 
@@ -209,7 +252,7 @@ public class MySQLManager {
         dataInput.close();
     }
 
-    private String serializeGenericInventory(Inventory inventory) throws Exception {
+    public String serializeGenericInventory(Inventory inventory) throws Exception {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
 

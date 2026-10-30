@@ -1,8 +1,20 @@
 name: NFsync
-version: '1.0.3'
+version: '1.1.0'
 main: cz.kubassnfsync.NFsync
 api-version: '1.21'
 prefix: NFsync
 authors: [ Kubass1 ]
 description: NFsync - NecroFaria Sync
 website: https://kubass.cz/
+
+commands:
+  nfsync:
+    description: Sprava NFsync pluginu
+    usage: /nfsync <reload|save>
+    permission: nfsync.admin
+    permission-message: Na toto nemas pravo!
+
+permissions:
+  nfsync.admin:
+    description: Opravneni pro spravu NFsync
+    default: op

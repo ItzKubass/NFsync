@@ -1,13 +1,17 @@
 package cz.kubassnfsync;
 
+import org.bstats.bukkit.Metrics;
+import org.bstats.charts.SingleLineChart;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
 public final class NFsync extends JavaPlugin {
 
     private MySQLManager mysqlManager;
     private PlayerInventoryListener inventoryListener;
+    private BukkitTask autoSaveTask;
 
     @Override
     public void onEnable() {
@@ -30,7 +34,7 @@ public final class NFsync extends JavaPlugin {
                 attempts++;
                 if (mysqlManager.connect()) {
                     this.cancel();
-                    getLogger().info("MySQL připojeno úspěšně!");
+                    getLogger().info("MySQL pripojeno uspesne!");
 
                     for (Player player : getServer().getOnlinePlayers()) {
                         getServer().getScheduler().runTaskLater(NFsync.this, () -> {
@@ -40,23 +44,35 @@ public final class NFsync extends JavaPlugin {
                     }
                 } else if (attempts >= maxAttempts) {
                     this.cancel();
-                    getLogger().severe("Nepodařilo se připojit k MySQL po " + maxAttempts + " pokusech!");
+                    getLogger().severe("Nepodarilo se pripojit k MySQL po " + maxAttempts + " pokusech!");
                 } else {
-                    getLogger().warning("Pokus " + attempts + "/" + maxAttempts + " o připojení k MySQL selhal, zkouším znovu za 5 sekund...");
+                    getLogger().warning("Pokus " + attempts + "/" + maxAttempts + " o pripojeni k MySQL selhal, zkousim znovu za 5 sekund...");
                 }
             }
         }.runTaskTimer(this, 0L, 100L);
 
-
         inventoryListener = new PlayerInventoryListener(this, mysqlManager);
         getServer().getPluginManager().registerEvents(inventoryListener, this);
 
-        getLogger().info("NFsync plugin úspěšně načten!");
+        NFsyncCommand commandHandler = new NFsyncCommand(this, inventoryListener);
+        getCommand("nfsync").setExecutor(commandHandler);
+        getCommand("nfsync").setTabCompleter(commandHandler);
+
+        Metrics metrics = new Metrics(this, 34999);
+        metrics.addCustomChart(new SingleLineChart("totalSaved", () -> mysqlManager.getTotalSavedPlayers()));
+
+        startAutoSaveTask();
+
+        getLogger().info("NFsync plugin uspesne nacten!");
     }
 
     @Override
     public void onDisable() {
-        getLogger().info("Ukládám inventáře všech online hráčů...");
+        if (autoSaveTask != null && !autoSaveTask.isCancelled()) {
+            autoSaveTask.cancel();
+        }
+
+        getLogger().info("Ukladam inventor vsech online hracu...");
 
         for (Player player : getServer().getOnlinePlayers()) {
             try {
@@ -68,12 +84,12 @@ public final class NFsync extends JavaPlugin {
                         player.getExp()
                 );
                 if (success) {
-                    getLogger().info("Inventář uložen pro: " + player.getName());
+                    getLogger().info("Inventar ulozen pro: " + player.getName());
                 } else {
-                    getLogger().warning("Nepodařilo se uložit inventář pro: " + player.getName());
+                    getLogger().warning("Nepodarilo se ulozit inventar pro: " + player.getName());
                 }
             } catch (Exception e) {
-                getLogger().severe("Chyba při ukládání inventáře pro " + player.getName() + ": " + e.getMessage());
+                getLogger().severe("Chyba pri ukladani inventare pro " + player.getName() + ": " + e.getMessage());
             }
         }
 
@@ -81,7 +97,25 @@ public final class NFsync extends JavaPlugin {
             mysqlManager.disconnect();
         }
 
-        getLogger().info("NFsync plugin úspěšně ukončen!");
+        getLogger().info("NFsync plugin uspesne ukoncen!");
+    }
+
+    public void startAutoSaveTask() {
+        if (autoSaveTask != null && !autoSaveTask.isCancelled()) {
+            autoSaveTask.cancel();
+        }
+
+        int interval = getConfig().getInt("auto-save-interval", 6000);
+        if (interval > 0) {
+            autoSaveTask = getServer().getScheduler().runTaskTimer(this, () -> {
+                for (Player player : getServer().getOnlinePlayers()) {
+                    inventoryListener.savePlayerInventoryAsync(player, "auto-save");
+                }
+            }, interval, interval);
+            getLogger().info("Auto-Save zapnut: kazdych " + (interval / 20) + " sekund.");
+        } else {
+            getLogger().info("Auto-Save je vypnut.");
+        }
     }
 
     public MySQLManager getMySQLManager() {

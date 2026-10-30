@@ -4,3 +4,4 @@ mysql:
   database: minecraft
   user: root
   password: "changeme"
+auto-save-interval: 6000
