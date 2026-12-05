@@ -121,4 +121,8 @@ public final class NFsync extends JavaPlugin {
     public MySQLManager getMySQLManager() {
         return mysqlManager;
     }
+
+    public PlayerInventoryListener getInventoryListener() {
+        return inventoryListener;
+    }
 }

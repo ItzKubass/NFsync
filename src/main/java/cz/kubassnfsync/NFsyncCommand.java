@@ -29,7 +29,7 @@ public class NFsyncCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 0) {
-            sender.sendMessage("Pouziti: /nfsync <reload|save>");
+            sender.sendMessage("Pouziti: /nfsync <reload|save|info>");
             return true;
         }
 
@@ -56,7 +56,34 @@ public class NFsyncCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        sender.sendMessage("Neznamy prikaz. Pouziti: /nfsync <reload|save>");
+        if (args[0].equalsIgnoreCase("info")) {
+            MySQLManager db = plugin.getMySQLManager();
+            boolean isDev = plugin.getConfig().getBoolean("dev-mode", false);
+
+            sender.sendMessage("§8§m----------------------------------------");
+            sender.sendMessage("§6§lNFsync Info");
+            sender.sendMessage("§8§m----------------------------------------");
+            sender.sendMessage("§eStav databaze: " + (db.isConnected() ? "§aPripojeno" : "§cOdpojeno"));
+            sender.sendMessage("§eVerze pluginu: §f" + plugin.getDescription().getVersion());
+
+            int interval = plugin.getConfig().getInt("auto-save-interval", 6000);
+            String autoSaveStr = interval > 0 ? "Kazdych " + (interval / 20) + " sekund" : "Vypnuto";
+            sender.sendMessage("§eAuto-Save: §f" + autoSaveStr);
+
+            sender.sendMessage("§eUlozenych hracu: §f" + db.getTotalSavedPlayers());
+
+            if (isDev) {
+                sender.sendMessage("§8§m----------------------------------------");
+                sender.sendMessage("§c[DEV MODE]");
+                sender.sendMessage("§eUkladajici se hraci: §f" + inventoryListener.getSavingCount());
+                sender.sendMessage("§eVerze ovladace: §f" + db.getDriverVersion());
+                sender.sendMessage("§eVelikost tabulky: §f" + db.getTableSizeInMB() + " MB");
+            }
+            sender.sendMessage("§8§m----------------------------------------");
+            return true;
+        }
+
+        sender.sendMessage("Neznamy prikaz. Pouziti: /nfsync <reload|save|info>");
         return true;
     }
 
@@ -67,7 +94,7 @@ public class NFsyncCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 1) {
-            return Arrays.asList("reload", "save").stream()
+            return Arrays.asList("reload", "save", "info").stream()
                     .filter(s -> s.toLowerCase().startsWith(args[0].toLowerCase()))
                     .collect(Collectors.toList());
         }

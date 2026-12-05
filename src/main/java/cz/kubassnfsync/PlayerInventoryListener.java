@@ -23,6 +23,10 @@ public class PlayerInventoryListener implements Listener {
         this.mysqlManager = mysqlManager;
     }
 
+    public int getSavingCount() {
+        return savingPlayers.size();
+    }
+
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();

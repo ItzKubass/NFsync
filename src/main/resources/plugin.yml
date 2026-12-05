@@ -1,5 +1,5 @@
 name: NFsync
-version: '1.1.0'
+version: '1.2.0'
 main: cz.kubassnfsync.NFsync
 api-version: '1.21'
 prefix: NFsync
@@ -10,7 +10,7 @@ website: https://kubass.cz/
 commands:
   nfsync:
     description: Sprava NFsync pluginu
-    usage: /nfsync <reload|save>
+    usage: /nfsync <reload|save|info>
     permission: nfsync.admin
     permission-message: Na toto nemas pravo!
 

@@ -204,6 +204,34 @@ public class MySQLManager {
         return 0;
     }
 
+    public double getTableSizeInMB() {
+        try {
+            ensureConnection();
+            String sql = "SELECT ROUND(((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024), 2) AS size_mb FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'player_inventories'";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, database);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getDouble("size_mb");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.log(Level.WARNING, "Nepodarilo se ziskat velikost tabulky", e);
+        }
+        return 0.0;
+    }
+
+    public String getDriverVersion() {
+        try {
+            ensureConnection();
+            DatabaseMetaData metaData = connection.getMetaData();
+            return metaData.getDriverName() + " " + metaData.getDriverVersion();
+        } catch (Exception e) {
+            return "Nezname";
+        }
+    }
+
     public String serializeInventory(PlayerInventory inventory) throws Exception {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);

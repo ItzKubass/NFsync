@@ -5,3 +5,4 @@ mysql:
   user: root
   password: "changeme"
 auto-save-interval: 6000
+dev-mode: false
